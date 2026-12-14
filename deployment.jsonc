@@ -49,7 +49,8 @@
   // `pnpm cf-os init` offers them; `pnpm cf-os secrets` sets their OAuth credentials.
   // Reference: docs/customization.md#optional-gatekeepers
   "gatekeepers": {
-    "notion": { "name": "cfos-exp-gk-notion" }
+    "notion": { "name": "cfos-exp-gk-notion" },
+    "mcp": { "name": "cfos-exp-gk-mcp" }
   },
 
   // This starter deploys Cloudflare Access mode. Cloudflare OS also supports built-in password
