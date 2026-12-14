@@ -60,7 +60,7 @@
   "access": {
     "issuer": "https://dobackflip.cloudflareaccess.com",
     "audience": "237f3c62fe5c672bc45c71c5a48b799f2325a93ab1ba7ee13f4d853f3e0581fd",
-    "admins": ["anthony.mcclosky@backflip.com"]
+    "admins": ["anthony.mcclosky@backflip.com", "austin@backflip.com"]
   },
 
   // Model catalog served through Cloudflare AI Gateway. Enabled by default: the Workshop reaches
