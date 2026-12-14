@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb: the pinned cloudflare-os submodule and both pnpm workspaces, as CI does.
+# Idempotent: on a restored snapshot each step only confirms what is already there.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+step() {
+	local name=$1 start=$SECONDS
+	shift
+	echo "==> $name"
+	"$@"
+	echo "<== $name ($((SECONDS - start))s)"
+}
+
+# package.json requires Node >= 24.19.0; the orb image's Node satisfies it.
+node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 24 || (a === 24 && b >= 19) ? 0 : 1)' \
+	|| { echo "Node $(node -v) is older than the required 24.19.0" >&2; exit 1; }
+
+# The build, tests and cf-os all read the submodule at the commit the gitlink pins.
+step "submodule" git submodule update --init --recursive
+
+# pnpm switches itself to the packageManager version. The postinstall, `cf-os install`, installs
+# the submodule's own workspace from cloudflare-os/pnpm-lock.yaml.
+step "pnpm install" pnpm install --frozen-lockfile
