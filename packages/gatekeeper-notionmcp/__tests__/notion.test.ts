@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { matchesResourceUrlPattern } from "@gadgets/workshop-shared/gatekeeper";
 
-import { NOTION_MCP_ENDPOINT, NOTION_RESOURCE, NOTION_SERVER, notionGrantScope } from "../src/notion.js";
+import {
+  NOTION_MCP_ENDPOINT, NOTION_RESOURCE, NOTION_SERVER, notionGrantScope, notionIdentity,
+} from "../src/notion.js";
 
 describe("NOTION_SERVER", () => {
   // `deployment` provenance is what keeps "Notion" in approval prompts instead of whatever name the
@@ -51,5 +53,33 @@ describe("notionGrantScope", () => {
   it("refuses when the account recorded some other endpoint", () => {
     expect(() => notionGrantScope(NOTION_MCP_ENDPOINT, "https://mcp.linear.app/mcp"))
       .toThrow(/Reconnect/);
+  });
+});
+
+describe("notionIdentity", () => {
+  const self = {
+    workspace: { id: "w1", name: "Backflip" },
+    user: { type: "person", id: "u1", name: "Anthony McClosky", email: "anthony@backflip.com" },
+  };
+
+  it("names the user by email within the workspace, from JSON text", () => {
+    expect(notionIdentity({ content: [{ type: "text", text: JSON.stringify(self) }] }))
+      .toEqual({ displayName: "Backflip", uniqueName: "anthony@backflip.com (Backflip)" });
+  });
+
+  it("reads structured content too", () => {
+    expect(notionIdentity({ structuredContent: self })?.uniqueName).toBe("anthony@backflip.com (Backflip)");
+  });
+
+  // Notion documents empty names and email only for people.
+  it("falls back to the user's name, and leaves out an empty workspace", () => {
+    expect(notionIdentity({ structuredContent: { workspace: { name: "" }, user: { type: "bot", name: "Ops bot" } } }))
+      .toEqual({ displayName: "Ops bot", uniqueName: "Ops bot" });
+  });
+
+  it("names nobody for an error, unparseable text, or no user", () => {
+    expect(notionIdentity({ isError: true, structuredContent: self })).toBeNull();
+    expect(notionIdentity({ content: [{ type: "text", text: "not json" }] })).toBeNull();
+    expect(notionIdentity({ structuredContent: { workspace: { name: "Backflip" }, user: { name: " " } } })).toBeNull();
   });
 });

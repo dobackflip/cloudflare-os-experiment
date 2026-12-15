@@ -39,6 +39,52 @@ export const NOTION_RESOURCE: SupportedResource = {
     "Every page you can open in Notion, through Notion's MCP server. Writes need approval.",
 };
 
+/** Notion MCP's read-only tool naming the connection's workspace and user. */
+export const NOTION_GET_SELF_TOOL = "notion-get-self";
+
+/** Longest piece of identity text kept: it heads the account row. */
+const MAX_IDENTITY_TEXT = 80;
+
+function identityText(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const cleaned = value.replace(/\s+/g, " ").trim().slice(0, MAX_IDENTITY_TEXT);
+  return cleaned || undefined;
+}
+
+/**
+ * Who a connection is, from a `notion-get-self` result, or null when it names nobody.
+ *
+ * `uniqueName` is both the account row's title and the identity the Workshop dedupes accounts on,
+ * so it carries the workspace: the same person in two workspaces is two connections. Notion
+ * documents `user.email` (people only), `user.name` and `workspace.name`, any of which can be
+ * empty. The result arrives as structured content or as JSON text, depending on the server.
+ */
+export function notionIdentity(result: { structuredContent?: unknown; content?: unknown; isError?: boolean }):
+  { displayName: string; uniqueName: string } | null {
+  if (result.isError) return null;
+  let self: unknown = result.structuredContent;
+  if (!self || typeof self !== "object") {
+    const text = Array.isArray(result.content)
+      ? result.content.find((block): block is { type: "text"; text: string } =>
+        block?.type === "text" && typeof block.text === "string")?.text
+      : undefined;
+    try {
+      self = text === undefined ? undefined : JSON.parse(text);
+    } catch {
+      return null;
+    }
+  }
+  const { user, workspace } = (self ?? {}) as { user?: Record<string, unknown>; workspace?: Record<string, unknown> };
+  const name = identityText(user?.name);
+  const who = identityText(user?.email) ?? name;
+  if (!who) return null;
+  const workspaceName = identityText(workspace?.name);
+  return {
+    displayName: workspaceName ?? name ?? who,
+    uniqueName: workspaceName ? `${who} (${workspaceName})` : who,
+  };
+}
+
 /**
  * The scope a resource URL grants on the account's connection, or a thrown error when the URL is
  * not this connector's to grant.

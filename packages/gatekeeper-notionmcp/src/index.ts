@@ -16,6 +16,7 @@ import { createLogger } from "@gadgets/observability/logger";
 import {
   stripTrailingSlashes,
   workerVersionTag,
+  type AccountDescription,
   type AvatarImage,
   type Gatekeeper,
   type GatekeeperConnectCallback,
@@ -58,7 +59,13 @@ import {
 } from "@gadgets/mcp-shared/user";
 import type { ConfiguratorUIOption } from "@gadgets/configurator-ui";
 import { MCP_BASE_TYPES } from "@gadgets/mcp-shared/base-types";
-import { NOTION_RESOURCE, NOTION_SERVER, notionGrantScope } from "./notion.js";
+import {
+  NOTION_GET_SELF_TOOL,
+  NOTION_RESOURCE,
+  NOTION_SERVER,
+  notionGrantScope,
+  notionIdentity,
+} from "./notion.js";
 import { assertOwnServerSubresources, serverSubresourceId } from "./server-subresources.js";
 import NOTION_LOGO_SVG from "./notion-logo.svg";
 import MCP_SERVER_CONFIGURATOR_HTML from "./generated/server-configurator-ui.txt";
@@ -195,6 +202,27 @@ export class GatekeeperUserImpl
 
   protected [mcpGatekeeperUserContext]() {
     return { account: this.#account(), avatar: NOTION_AVATAR, baseUrl: getBaseUrl(this.env) };
+  }
+
+  /**
+   * Names the connected Notion user and workspace, from `notion-get-self`. The inherited
+   * description names only the endpoint, which every Notion connection shares, so the Workshop
+   * would show each one alike and refuse a second as a duplicate of the first. Best-effort: when
+   * Notion cannot say, the account is still connected, so it falls back to the inherited one.
+   */
+  async describe(): Promise<AccountDescription> {
+    const fallback = await super.describe();
+    try {
+      const server = await this.#account().getServer();
+      const result = await withClient(this.env, this.#account(), server.endpoint,
+        client => client.callTool(NOTION_GET_SELF_TOOL, {}));
+      const identity = notionIdentity(result);
+      if (identity) return { ...fallback, ...identity };
+      logger.warn("notion-get-self named nobody", { event: "describe.identity.missing" });
+    } catch (err) {
+      logger.warn("could not read the Notion identity", { event: "describe.identity.failed", error: err });
+    }
+    return fallback;
   }
 
   async getSupportedResources(): Promise<SupportedResource[]> {
