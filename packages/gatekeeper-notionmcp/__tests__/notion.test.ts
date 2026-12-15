@@ -1,9 +1,39 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { matchesResourceUrlPattern } from "@gadgets/workshop-shared/gatekeeper";
+import { McpClient } from "@gadgets/mcp-shared/client";
 
 import {
   NOTION_MCP_ENDPOINT, NOTION_RESOURCE, NOTION_SERVER, notionGrantScope, notionIdentity,
+  notionToolOptions,
 } from "../src/notion.js";
+
+// Answers every `tools/list` with `tools`, in one page.
+function stubToolsList(tools: unknown[]): void {
+  vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
+    const id = JSON.parse(String(init?.body)).id;
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id, result: { tools } }), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    });
+  });
+}
+
+// A tool shaped like Notion's: a long description and a schema of a few kilobytes.
+function notionLikeTool(index: number, readOnly: boolean) {
+  const properties = Object.fromEntries(Array.from({ length: 12 }, (_, field) => [
+    `field_${field}`, { type: "string", description: "Notion-flavored Markdown. ".repeat(8) },
+  ]));
+  return {
+    name: `notion-tool-${index}`,
+    title: `Tool ${index}`,
+    description: `Does thing ${index}.\n${"More detail. ".repeat(80)}`,
+    inputSchema: { type: "object", properties },
+    annotations: { readOnlyHint: readOnly },
+  };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("NOTION_SERVER", () => {
   // `deployment` provenance is what keeps "Notion" in approval prompts instead of whatever name the
@@ -53,6 +83,43 @@ describe("notionGrantScope", () => {
   it("refuses when the account recorded some other endpoint", () => {
     expect(() => notionGrantScope(NOTION_MCP_ENDPOINT, "https://mcp.linear.app/mcp"))
       .toThrow(/Reconnect/);
+  });
+});
+
+describe("notionToolOptions", () => {
+  const client = () => new McpClient(NOTION_MCP_ENDPOINT, async () => null);
+
+  // Notion lists about 67 tools: far under the 200-tool cap, but over the full catalog's 96 KiB.
+  it("lists every tool of a catalog too large for the full listing, labelled", async () => {
+    const tools = Array.from({ length: 67 }, (_, index) => notionLikeTool(index, index % 3 === 0));
+    stubToolsList(tools);
+    // The fixture trips the limit that refused individual tools before.
+    expect((await client().listTools(200)).truncated).toBe(true);
+
+    const options = await notionToolOptions(client(), "byo");
+    expect(options).toHaveLength(67);
+    expect(options[0]).toEqual({
+      value: "notion-tool-0", title: "Tool 0", subtitle: "Does thing 0.", meta: "read-only",
+    });
+    expect(options[1].meta).toBe("needs approval");
+  });
+
+  // A picker missing a tool would hide it from the person granting.
+  it("refuses when the server lists more tools than a grant can name", async () => {
+    stubToolsList(Array.from({ length: 201 }, (_, index) => ({ name: `t${index}` })));
+    await expect(notionToolOptions(client(), "byo")).rejects.toThrow(/too large to select/);
+  });
+
+  // Summaries have their own byte budget; past it a tool is still offered, without a label.
+  it("keeps a tool whose summary did not fit, unlabelled", async () => {
+    const long = "x".repeat(300);
+    stubToolsList(Array.from({ length: 199 }, (_, index) => ({
+      name: `t${index}`, title: long, description: long, annotations: { readOnlyHint: true },
+    })));
+    const options = await notionToolOptions(client(), "byo");
+    expect(options).toHaveLength(199);
+    expect(options[0].meta).toBe("read-only");
+    expect(options.at(-1)).toEqual({ value: "t198", title: "t198", subtitle: undefined, meta: undefined });
   });
 });
 

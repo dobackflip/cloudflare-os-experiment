@@ -2,13 +2,17 @@
 // binding on it. Free of `cloudflare:workers`, so the tests import it as it is.
 
 import type { SupportedResource } from "@gadgets/workshop-shared/gatekeeper";
+import type { ConfiguratorUIOption } from "@gadgets/configurator-ui";
 import type { ConnectedServer } from "@gadgets/mcp-shared/account";
+import type { McpClient } from "@gadgets/mcp-shared/client";
 import {
   endpointOfResourceUrl,
   parseToolScope,
+  requireCompleteCatalogForToolSelection,
   sameEndpoint,
   type ToolScope,
 } from "@gadgets/mcp-shared/scope";
+import { classifyTool, MAX_TOOLS_PER_SERVER, type ServerTrust } from "@gadgets/mcp-shared/tools";
 
 /** Notion's hosted MCP server. */
 export const NOTION_MCP_ENDPOINT = "https://mcp.notion.com/mcp";
@@ -41,6 +45,35 @@ export const NOTION_RESOURCE: SupportedResource = {
 
 /** Notion MCP's read-only tool naming the connection's workspace and user. */
 export const NOTION_GET_SELF_TOOL = "notion-get-self";
+
+/**
+ * The grant form's tool list: every tool Notion offers, labelled with whether calls need approval.
+ *
+ * Upstream's connector builds this from the full catalog, whose 96 KiB budget Notion's long
+ * descriptions and schemas exceed, so the form refused individual tools. The form needs no
+ * schemas: the names index says which tools exist, and is what refuses an incomplete list, since a
+ * picker missing a tool would hide it from the person granting. Schema-free summaries supply the
+ * titles and annotations. Their labels are advisory, as each call is classified again from the
+ * tool's full definition, so a tool whose summary was cut off is still listed, unlabelled.
+ */
+export async function notionToolOptions(
+  client: Pick<McpClient, "listToolIndex" | "listMatchingToolSummaries">,
+  trust: ServerTrust,
+): Promise<ConfiguratorUIOption[]> {
+  const index = await client.listToolIndex(MAX_TOOLS_PER_SERVER);
+  requireCompleteCatalogForToolSelection(index.truncated);
+  const summaries = new Map((await client.listMatchingToolSummaries(MAX_TOOLS_PER_SERVER, () => true))
+    .map(tool => [tool.name, tool]));
+  return index.tools.map(({ name }) => {
+    const tool = summaries.get(name);
+    return {
+      value: name,
+      title: tool?.title ?? name,
+      subtitle: tool?.description?.split(/\r?\n/)[0],
+      meta: tool && (classifyTool(tool, trust).mode === "read" ? "read-only" : "needs approval"),
+    };
+  });
+}
 
 /** Longest piece of identity text kept: it heads the account row. */
 const MAX_IDENTITY_TEXT = 80;

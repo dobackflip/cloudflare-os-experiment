@@ -29,19 +29,17 @@ import {
   type SupportedResource,
   type VendorDescription,
 } from "@gadgets/workshop-shared/gatekeeper";
-import type { ToolCatalog } from "@gadgets/mcp-shared/client";
-import { classifyTool, type ServerTrust } from "@gadgets/mcp-shared/tools";
+import type { ServerTrust } from "@gadgets/mcp-shared/tools";
 import { bindingNameFragment } from "@gadgets/mcp-shared/util";
 import type { McpLog, McpLogFields } from "@gadgets/mcp-shared/log";
 import { generateSessionTypes, sessionTypeName } from "@gadgets/mcp-shared/schema-to-ts";
 import { McpAccountBase, type ConnectOutcome } from "@gadgets/mcp-shared/account";
 import { generateNonce } from "@gadgets/mcp-shared/connect-nonce";
-import { fetchTools, withClient, type ConnectionAccount } from "@gadgets/mcp-shared/connection";
+import { withClient, type ConnectionAccount } from "@gadgets/mcp-shared/connection";
 import { McpSessionBase } from "@gadgets/mcp-shared/session";
 import { McpFacetBase } from "@gadgets/mcp-shared/facet";
 import {
   endpointTag,
-  requireCompleteCatalogForToolSelection,
   validateToolScopeAgainstCatalog,
   type ToolScope,
 } from "@gadgets/mcp-shared/scope";
@@ -65,6 +63,7 @@ import {
   NOTION_SERVER,
   notionGrantScope,
   notionIdentity,
+  notionToolOptions,
 } from "./notion.js";
 import { assertOwnServerSubresources, serverSubresourceId } from "./server-subresources.js";
 import NOTION_LOGO_SVG from "./notion-logo.svg";
@@ -290,7 +289,7 @@ export class McpVerifier extends WorkerEntrypoint<Env> implements GatekeeperUser
 class McpServerConfiguratorUI extends RpcTarget implements McpServerConfiguratorRpc {
   #env: Env;
   #account: DurableObjectStub<McpAccount>;
-  #toolsPromise: Promise<ToolCatalog> | undefined;
+  #toolOptionsPromise: Promise<ConfiguratorUIOption[]> | undefined;
 
   constructor(env: Env, account: DurableObjectStub<McpAccount>) {
     super();
@@ -302,25 +301,15 @@ class McpServerConfiguratorUI extends RpcTarget implements McpServerConfigurator
     return (await this.#account.getServer()).endpoint;
   }
 
-  // One `tools/list` per configurator frame, shared by every question the form asks.
-  #tools(): Promise<ToolCatalog> {
-    this.#toolsPromise ??= (async () => {
+  // Listed once per configurator frame. Built from names and summaries rather than upstream's full
+  // catalog, which Notion's outgrows; see `notionToolOptions`.
+  listToolOptions(): Promise<ConfiguratorUIOption[]> {
+    this.#toolOptionsPromise ??= (async () => {
       const server = await this.#account.getServer();
-      return await fetchTools(this.#env, this.#account, server.endpoint);
+      return await withClient(this.#env, this.#account, server.endpoint,
+        client => notionToolOptions(client, TRUST));
     })();
-    return this.#toolsPromise;
-  }
-
-  async listToolOptions(): Promise<ConfiguratorUIOption[]> {
-    const { tools, truncated } = await this.#tools();
-    requireCompleteCatalogForToolSelection(truncated);
-    return tools.map(tool => ({
-      value: tool.name,
-      title: tool.title ?? tool.name,
-      subtitle: tool.description?.split(/\r?\n/)[0],
-      // Surfaced here so the person granting can see, per tool, whether calls will interrupt them.
-      meta: classifyTool(tool, TRUST).mode === "read" ? "read-only" : "needs approval",
-    }));
+    return this.#toolOptionsPromise;
   }
 }
 
