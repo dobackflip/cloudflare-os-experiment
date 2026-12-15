@@ -8,7 +8,6 @@ import type { McpClient } from "@gadgets/mcp-shared/client";
 import {
   endpointOfResourceUrl,
   parseToolScope,
-  requireCompleteCatalogForToolSelection,
   sameEndpoint,
   type ToolScope,
 } from "@gadgets/mcp-shared/scope";
@@ -57,11 +56,11 @@ export const NOTION_GET_SELF_TOOL = "notion-get-self";
  * tool's full definition, so a tool whose summary was cut off is still listed, unlabelled.
  */
 export async function notionToolOptions(
-  client: Pick<McpClient, "listToolIndex" | "listMatchingToolSummaries">,
+  client: Pick<McpClient, "listToolIndex" | "listMatchingToolIndex" | "listMatchingToolSummaries">,
   trust: ServerTrust,
 ): Promise<ConfiguratorUIOption[]> {
   const index = await client.listToolIndex(MAX_TOOLS_PER_SERVER);
-  requireCompleteCatalogForToolSelection(index.truncated);
+  if (index.truncated) throw await incompleteListingError(client);
   const summaries = new Map((await client.listMatchingToolSummaries(MAX_TOOLS_PER_SERVER, () => true))
     .map(tool => [tool.name, tool]));
   return index.tools.map(({ name }) => {
@@ -73,6 +72,30 @@ export async function notionToolOptions(
       meta: tool && (classifyTool(tool, trust).mode === "read" ? "read-only" : "needs approval"),
     };
   });
+}
+
+/**
+ * Upstream's refusal of an incomplete listing, with what Notion's listing held before a limit
+ * stopped it: more than 200 distinct tools, or the same tools over and over from a cursor that
+ * does not advance. Counts only, so nothing Notion wrote reaches the message.
+ */
+async function incompleteListingError(client: Pick<McpClient, "listMatchingToolIndex">): Promise<Error> {
+  const distinct = new Set<string>();
+  let seen = 0;
+  let survey = "";
+  try {
+    // Retains nothing, so only the scan limits stop it.
+    await client.listMatchingToolIndex(MAX_TOOLS_PER_SERVER, tool => {
+      seen++;
+      distinct.add(tool.name);
+      return false;
+    });
+    survey = ` Notion listed ${seen} tools, ${distinct.size} distinct.`;
+  } catch {
+    survey = seen ? ` Notion listed ${seen} tools, ${distinct.size} distinct, then failed.` : "";
+  }
+  return new Error(
+    `This server's tool catalog is too large to select individual tools. Grant all tools instead.${survey}`);
 }
 
 /** Longest piece of identity text kept: it heads the account row. */

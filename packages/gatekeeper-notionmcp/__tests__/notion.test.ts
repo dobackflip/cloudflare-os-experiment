@@ -107,7 +107,21 @@ describe("notionToolOptions", () => {
   // A picker missing a tool would hide it from the person granting.
   it("refuses when the server lists more tools than a grant can name", async () => {
     stubToolsList(Array.from({ length: 201 }, (_, index) => ({ name: `t${index}` })));
-    await expect(notionToolOptions(client(), "byo")).rejects.toThrow(/too large to select/);
+    await expect(notionToolOptions(client(), "byo"))
+      .rejects.toThrow(/too large to select.*Notion listed 201 tools, 201 distinct\./);
+  });
+
+  // A cursor that never advances repeats the same page until a scan limit stops the listing.
+  it("says when the listing repeated itself", async () => {
+    vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
+      const id = JSON.parse(String(init?.body)).id;
+      const result = { tools: [{ name: "a" }, { name: "b" }], nextCursor: "same" };
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), {
+        status: 200, headers: { "Content-Type": "application/json" },
+      });
+    });
+    await expect(notionToolOptions(client(), "byo"))
+      .rejects.toThrow(/Notion listed 100 tools, 2 distinct\./);
   });
 
   // Summaries have their own byte budget; past it a tool is still offered, without a label.
