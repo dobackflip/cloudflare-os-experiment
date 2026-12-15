@@ -43,7 +43,7 @@ Secrets are never valid values in this file. Install them interactively with Wra
 
 ### Workers and routing
 
-The deployment is up to seven Workers of its own, plus one per [optional Gatekeeper](#optional-gatekeepers) and, for one that needs it, upstream's PDF renderer. Keep their names unique: service bindings use these names, so update and deploy them together.
+The deployment is up to eight Workers of its own, plus one per [optional Gatekeeper](#optional-gatekeepers) and, for one that needs it, upstream's PDF renderer. Keep their names unique: service bindings use these names, so update and deploy them together.
 
 | Worker | Role |
 | --- | --- |
@@ -54,6 +54,7 @@ The deployment is up to seven Workers of its own, plus one per [optional Gatekee
 | `websearch` | The Web Search Gatekeeper, which lets agents search the public web. |
 | `customGatekeeper` | This repository's example integration. Not deployed when `customGatekeeper.enabled` is `false`. |
 | `errorReporter` | The private explicit-issue destination. |
+| `notionMcp` | This repository's [Notion MCP Gatekeeper](#notion-mcp-gatekeeper). Deployed only when the entry is present. Its Durable Objects hold every user's Notion connection, so renaming it strands them. |
 | `pdfRenderer` | Upstream's PDF renderer, which draws a scanned PDF's pages for Google's Gatekeeper to transcribe. Deployed only while a selected optional Gatekeeper binds it, before that Gatekeeper, and only then held to the rules for a name. `init` names it `<router name>-pdf-renderer`, as the hosted deploy names an instance's, which is also its name when the entry is absent; a Worker by that name in the account is no reason to rename the deployment. `init` asks for another when a chosen Gatekeeper binds the renderer; without one it writes the first free `<router name>-pdf-renderer-<n>`, so a Gatekeeper added later by hand does not deploy over that Worker. It holds no data, so renaming it only replaces it. Its package is read only then, so a pin from before upstream had it (one rolled back to) deploys everything else. Such a pin's Google Gatekeeper binds no renderer, so selecting it deploys none; only a selected Gatekeeper whose config at the pin binds the renderer makes `check` stop on the missing package. |
 
 Context, Scheduler and Web Search are *ambient*: upstream's release marks all three `PREINSTALL`, so the hosted flow installs them on every instance and this starter deploys them for the same reason. None takes configuration beyond its name. Web Search runs on its own Workers AI binding and searches through the Workshop's gateway, `aiGateway.name`, so its searches share that gateway's provider keys, limits and logs: the deploy sets it as the Worker's `CF_AI_GATEWAY`, as upstream's deploy service does. With `aiGateway.enabled: false`, or a gateway in another account, which the binding cannot reach, it searches through the account's `default` gateway instead, which Cloudflare creates on first use.
@@ -234,6 +235,14 @@ The minimal example flow is:
 6. The Workshop service binding makes the vendor available to Cloudflare OS.
 
 Read the [package guide](../packages/custom-gatekeeper/README.md) and upstream [`write-gatekeeper` skill](https://github.com/cloudflare/cloudflare-os/blob/main/.agents/skills/write-gatekeeper/SKILL.md) before adding OAuth, URL-scoped resources, writes, simulations, hooks, configurator UI, or stricter observer verification.
+
+### Notion MCP Gatekeeper
+
+`packages/gatekeeper-notionmcp` offers Notion's hosted MCP server, `https://mcp.notion.com/mcp`, as a connection named **Notion** with Notion's logo. Connecting goes straight to Notion's sign-in, with no URL to paste, and the connection acts as the signed-in user, so it reaches every page they can open. Upstream's native Notion Gatekeeper (`gatekeepers.notion`) reaches only the pages a user picks with full access, and shows the same name, so deploy one or the other.
+
+It is upstream's generic MCP connector (`gatekeeper-mcp`) with the endpoint fixed, built on the same `@gadgets/mcp-shared`. It needs no secrets: Notion registers the OAuth client dynamically on first connect. Tools Notion marks read-only run straight away; every other call waits for approval, and none is applied automatically. A Gadget bound to it opens for its owner only.
+
+`workers.notionMcp.name` deploys it, bound as `GATEKEEPER_NOTIONMCP`: vendor ID `notionmcp`, route `/gatekeeper/notionmcp`. The vendor ID is stored with every connection, so it does not change. Its class names and `v0` migration are upstream's, so upstream's `gatekeeper-mcp` could later deploy over the same Worker and find its own storage. Each pin move needs upstream's changes to `gatekeeper-mcp/src/mcp.ts` ported by hand; see the package's README.
 
 ## Code extensions
 

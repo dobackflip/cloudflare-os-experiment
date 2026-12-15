@@ -131,6 +131,13 @@ export interface DeploymentConfig {
      * `<router name>-pdf-renderer`, as the hosted deploy names an instance's.
      */
     pdfRenderer?: { name: string };
+    /**
+     * This repository's Notion MCP Gatekeeper (`packages/gatekeeper-notionmcp`): Notion's hosted
+     * MCP server under Notion's own name. Deployed only when present, as vendor `notionmcp` at
+     * `/gatekeeper/notionmcp`. Its Worker holds every user's Notion connection, so renaming it
+     * strands them.
+     */
+    notionMcp?: { name: string };
   };
   /**
    * Optional upstream Gatekeepers, keyed by the hosted deploy's install slug (`github`,
@@ -294,6 +301,8 @@ export interface GeneratedConfigs {
   errorReporter?: ProdWranglerConfig;
   /** Present only when a selected optional Gatekeeper binds the PDF renderer. */
   pdfRenderer?: ProdWranglerConfig;
+  /** Present only when `workers.notionMcp` is. */
+  notionMcp?: ProdWranglerConfig;
   /** One per `gatekeepers` entry, by slug. */
   gatekeepers: Record<string, ProdWranglerConfig>;
 }
@@ -307,6 +316,7 @@ export interface BaseConfigs {
   websearch: ProdWranglerConfig;
   customGatekeeper: ProdWranglerConfig;
   errorReporter: ProdWranglerConfig;
+  notionMcp: ProdWranglerConfig;
   /**
    * Present only when a selected optional Gatekeeper binds the PDF renderer: a pin from before
    * upstream had the package has none to read.

@@ -736,6 +736,7 @@ const withOptional = variant((c) => {
 
 /** {@link validConfig} with Google added, whose Gatekeeper binds upstream's PDF renderer. */
 const withGoogle = variant((c) => { c.gatekeepers = { google: { name: "acme-cloudflare-os-google" } }; });
+const withNotionMcp = variant((c) => { c.workers.notionMcp = { name: "acme-cloudflare-os-notionmcp" }; });
 const googleCatalog = testCatalogWithGoogle();
 
 test("deploys the Gatekeepers together, then the Workshop, then the router", () => {
@@ -755,7 +756,7 @@ test("deploys every Worker after each one it binds", async () => {
   // at a deploy the Workers API rejects for naming a script that does not exist yet.
   const cases: [DeploymentConfig, GatekeeperCatalog][] = [
     [validConfig, catalog], [variant((c) => { c.errorReporting.enabled = false; }), catalog], [withOptional, catalog],
-    [withGoogle, googleCatalog],
+    [withGoogle, googleCatalog], [withNotionMcp, catalog],
   ];
   for (const [config, catalog] of cases) {
     const generated = new Map(generatedOutputs(generateConfigs(config, await baseConfigs(), catalog)));
@@ -782,11 +783,13 @@ test("deploys every Worker before the router that binds them", () => {
   assert.deepEqual(deployOrder(variant((config) => { config.errorReporting.enabled = false; }), catalog),
     ["context", "scheduler", "websearch", "customGatekeeper", "workshop", "router"]);
   // Every package the deploy reads a base config from is deployed, the PDF renderer only beside a
-  // Gatekeeper that binds it, and nothing else.
+  // Gatekeeper that binds it, the Notion MCP Gatekeeper only when named, and nothing else.
   assert.deepEqual(new Set(deployOrder(validConfig, catalog)),
-    new Set(Object.keys(PACKAGE_DIRS).filter((key) => key !== "pdfRenderer")));
+    new Set(Object.keys(PACKAGE_DIRS).filter((key) => key !== "pdfRenderer" && key !== "notionMcp")));
   assert.deepEqual(new Set(deployOrder(withGoogle, googleCatalog)),
-    new Set([...Object.keys(PACKAGE_DIRS), "gatekeepers.google"]));
+    new Set([...Object.keys(PACKAGE_DIRS).filter((key) => key !== "notionMcp"), "gatekeepers.google"]));
+  assert.deepEqual(new Set(deployOrder(withNotionMcp, catalog)),
+    new Set(Object.keys(PACKAGE_DIRS).filter((key) => key !== "pdfRenderer")));
 });
 
 test("carries upstream's limits to the PDF renderer and Google, and the renderer's compiled-WebAssembly rule",
@@ -900,6 +903,36 @@ test("with customGatekeeper.enabled absent, deploys the custom Gatekeeper as whe
     /Missing required deployment value: customGatekeeper.message/);
   assert.throws(() => validateConfig(variant((c) => { delete c.workers.customGatekeeper; })),
     /Missing required deployment value: workers.customGatekeeper.name/);
+});
+
+test("deploys the Notion MCP Gatekeeper only when named, bound and routed as notionmcp", async () => {
+  const bases = await baseConfigs();
+  const without = generateConfigs(validConfig, bases, catalog);
+  assert.equal(without.notionMcp, undefined);
+  assert.equal(buildCommands(validConfig, catalog).flat().some(({ args }) => args.includes("gatekeeper-notionmcp")), false);
+
+  const generated = generateConfigs(withNotionMcp, bases, catalog);
+  const worker = generated.notionMcp!;
+  assert.equal(worker.name, "acme-cloudflare-os-notionmcp");
+  // Its OAuth redirect is Notion's registered callback, so it must be the router's route to it.
+  assert.equal(worker.vars!.BASE_URL, "https://os.example.com/gatekeeper/notionmcp");
+  assert.equal(worker.workers_dev, false);
+  assert.ok(worker.compatibility_flags!.includes("global_fetch_strictly_public"));
+  assert.deepEqual(worker.migrations, [{ tag: "v0", new_sqlite_classes: ["McpAccount", "McpGatekeeperImpl"] }]);
+  assert.deepEqual(generated.workshop.services!.find((service) => service.binding === "GATEKEEPER_NOTIONMCP"),
+    { binding: "GATEKEEPER_NOTIONMCP", service: "acme-cloudflare-os-notionmcp", entrypoint: "GatekeeperVendor" });
+  assert.deepEqual(generated.router.services!.find((service) => service.binding === "GATEKEEPER_NOTIONMCP"),
+    { binding: "GATEKEEPER_NOTIONMCP", service: "acme-cloudflare-os-notionmcp" });
+  assert.ok(buildCommands(withNotionMcp, catalog).flat().some(({ args }) => args.includes("gatekeeper-notionmcp")));
+  assert.equal(workerDir("notionMcp", catalog), "packages/gatekeeper-notionmcp");
+
+  assert.throws(() => validateConfig(variant((c) => { c.workers.notionMcp = { name: c.workers.context.name }; })),
+    /names must be unique: acme-cloudflare-os-context is used twice/);
+  assert.throws(() => validateConfig(variant((c) => { c.workers.notionMcp = "acme-notion"; })),
+    /workers.notionMcp must be an object with a name/);
+  // Its slug is taken, so no `gatekeepers` entry can bind GATEKEEPER_NOTIONMCP a second time.
+  assert.throws(() => validateConfig(variant((c) => { c.gatekeepers = { notionmcp: { name: "acme-other" } }; })),
+    /gatekeepers.notionmcp/);
 });
 
 test("generates an optional Gatekeeper from its upstream config", async () => {

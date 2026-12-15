@@ -51,6 +51,10 @@ A dependency's new major can need code changes as well as a version bump, such a
 
 `pnpm cf-os check` generates and validates the configs, so it is the test for this section.
 
+## The Notion MCP Gatekeeper
+
+`packages/gatekeeper-notionmcp/src/index.ts` is upstream's `gatekeeper-mcp/src/mcp.ts` with Notion's endpoint fixed, and its configurator is a copy of upstream's. Neither follows the pin by itself. On every pin move, read `git -C cloudflare-os diff <old> <new> -- packages/gatekeeper-mcp/src packages/gatekeeper-mcp/cloudflare.config.ts` and port each change, a security fix above all; a new migration there needs the same migration here, under the same tag. Changes to `packages/mcp-shared` reach it through the `link:`, and `pnpm lint` and its tests catch what they break.
+
 ## A New Upstream Gatekeeper Or Worker *(starter)*
 
 The starter's own Workers are a fixed set; upstream's other Gatekeepers come from the catalog (`packages/cf-os/src/gatekeeper-catalog.ts`), so a new one, even a new `PREINSTALL`, arrives as optional unless the catalog excludes it, which `check` reports. Say which in the summary. Making one built-in, to keep the hosted topology or deploy an excluded one, needs all of:

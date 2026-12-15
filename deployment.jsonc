@@ -41,7 +41,12 @@
     "websearch": { "name": "cfos-exp-gk-websearch" },
 
     "customGatekeeper": { "name": "cfos-exp-gk-custom" },
-    "errorReporter": { "name": "cfos-exp-errors" }
+    "errorReporter": { "name": "cfos-exp-errors" },
+
+    // Notion's hosted MCP server under Notion's own name (packages/gatekeeper-notionmcp). Omit it
+    // to deploy none. Its Worker holds every user's Notion connection: keep the name stable.
+    // Reference: docs/customization.md#notion-mcp-gatekeeper
+    "notionMcp": { "name": "cfos-exp-gk-notionmcp" }
   },
 
   // Optional upstream Gatekeepers (GitHub, Slack, ...), keyed by slug, each its own Worker:
@@ -49,7 +54,6 @@
   // `pnpm cf-os init` offers them; `pnpm cf-os secrets` sets their OAuth credentials.
   // Reference: docs/customization.md#optional-gatekeepers
   "gatekeepers": {
-    "notion": { "name": "cfos-exp-gk-notion" },
     "mcp": { "name": "cfos-exp-gk-mcp" },
     "google": { "name": "cfos-exp-gk-google" }
   },

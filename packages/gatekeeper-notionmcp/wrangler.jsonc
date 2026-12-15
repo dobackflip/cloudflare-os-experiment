@@ -1,0 +1,30 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "gatekeeper-notionmcp",
+  "main": ".wrangler/validate/src/index.ts",
+  "build": {
+    "command": "pnpm exec capnweb-validate build --out .wrangler/validate",
+    "watch_dir": "src"
+  },
+  "compatibility_date": "2026-09-04",
+  // `global_fetch_strictly_public` as upstream's gatekeeper-mcp sets it: workerd refuses reserved
+  // address ranges after DNS on every request and redirect hop, including OAuth URLs discovered
+  // from Notion's metadata.
+  "compatibility_flags": ["allow_irrevocable_stub_storage", "global_fetch_strictly_public"],
+  "vars": {
+    "MCP_ALLOW_INSECURE": "false"
+  },
+  "rules": [
+    { "type": "Text", "globs": ["**/*.txt", "**/*.svg"], "fallthrough": false }
+  ],
+  // Upstream's classes under upstream's tag, so upstream's gatekeeper-mcp could later deploy over
+  // this Worker and find its own storage.
+  "migrations": [
+    { "tag": "v0", "new_sqlite_classes": ["McpAccount", "McpGatekeeperImpl"] }
+  ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": { "invocation_logs": false }
+  }
+}

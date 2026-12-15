@@ -31,6 +31,7 @@ export const PACKAGE_DIRS = {
   customGatekeeper: "packages/custom-gatekeeper",
   errorReporter: "packages/error-reporter",
   pdfRenderer: "cloudflare-os/packages/pdf-renderer",
+  notionMcp: "packages/gatekeeper-notionmcp",
 } as const;
 
 /** A key of {@link PACKAGE_DIRS}: one of the starter's own Workers. */
@@ -118,6 +119,19 @@ export function customGatekeeperEnabled(config: DeploymentConfig): boolean {
 /** The slugs of the optional Gatekeepers `config` selects. */
 export function gatekeeperSlugs(config: DeploymentConfig): string[] {
   return Object.keys(config.gatekeepers ?? {});
+}
+
+/**
+ * The Notion MCP Gatekeeper's install slug: its `GATEKEEPER_NOTIONMCP` binding, hence the vendor ID
+ * every Notion MCP connection is stored under, and its `/gatekeeper/notionmcp` route. Not `notion`,
+ * which is upstream's native Notion Gatekeeper's: connections that one made would sit under the
+ * same vendor ID as a Worker that cannot read them.
+ */
+export const NOTION_MCP_SLUG = "notionmcp";
+
+/** Whether `config` deploys the Notion MCP Gatekeeper. */
+export function deploysNotionMcp(config: DeploymentConfig): boolean {
+  return config.workers.notionMcp !== undefined;
 }
 
 /** The service binding name both the Workshop and the router reach Gatekeeper `slug` by. */
@@ -353,6 +367,11 @@ export function validateConfig(config: DeploymentConfig): DeploymentConfig {
       (!renderer || typeof renderer !== "object" || typeof (renderer as { name?: unknown }).name !== "string")) {
     throw new Error("workers.pdfRenderer must be an object with a name, or absent to name it <router name>-pdf-renderer.");
   }
+  const notionMcp: unknown = config.workers.notionMcp;
+  if (notionMcp !== undefined &&
+      (!notionMcp || typeof notionMcp !== "object" || typeof (notionMcp as { name?: unknown }).name !== "string")) {
+    throw new Error("workers.notionMcp must be an object with a name, or absent to deploy no Notion MCP Gatekeeper.");
+  }
   const workerNames = deployedWorkerNames(config);
   const duplicate = workerNames.find((name, index) => workerNames.indexOf(name) !== index);
   if (duplicate !== undefined) throw sharedNameError(duplicate);
@@ -463,8 +482,8 @@ function deployedWorkerNames(config: DeploymentConfig): string[] {
 
 function sharedNameError(name: string): Error {
   return new Error(
-    "Router, Workshop, Context, Scheduler, Web Search, custom Gatekeeper, Error Reporter, PDF " +
-    `renderer and optional Gatekeeper names must be unique: ${name} is used twice.`);
+    "Router, Workshop, Context, Scheduler, Web Search, custom Gatekeeper, Error Reporter, Notion MCP, " +
+    `PDF renderer and optional Gatekeeper names must be unique: ${name} is used twice.`);
 }
 
 /**
@@ -483,7 +502,7 @@ function validateGatekeeperEntries(config: DeploymentConfig): void {
         `gatekeepers.${slug}: a Gatekeeper slug is 1-${maxSlugLength} lowercase letters and digits, ` +
         "starting with a letter. It becomes a GATEKEEPER_<SLUG> binding and a /gatekeeper/<slug> route.");
     }
-    if (BUILT_IN_GATEKEEPER_SLUGS.includes(slug)) {
+    if (BUILT_IN_GATEKEEPER_SLUGS.includes(slug) || slug === NOTION_MCP_SLUG) {
       throw new Error(
         `gatekeepers.${slug}: ${slug} is one of the Gatekeepers the starter deploys itself; its ` +
         "Worker is named under workers.");
@@ -725,6 +744,7 @@ export function generateConfigs(
   const pdfRenderer = deploysPdfRenderer(config, catalog)
     ? structuredClone(requirePdfRendererBase(bases))
     : undefined;
+  const notionMcp = deploysNotionMcp(config) ? structuredClone(bases.notionMcp) : undefined;
   const origin = publicOrigin(config);
   const optional = Object.entries(config.gatekeepers ?? {});
 
@@ -738,6 +758,9 @@ export function generateConfigs(
     { binding: "GATEKEEPER_WEBSEARCH", service: config.workers.websearch.name },
     ...(customGatekeeper
       ? [{ binding: "GATEKEEPER_CUSTOM", service: config.workers.customGatekeeper!.name }]
+      : []),
+    ...(notionMcp
+      ? [{ binding: gatekeeperBinding(NOTION_MCP_SLUG), service: config.workers.notionMcp!.name }]
       : []),
     ...optional.map(([slug, entry]) => ({ binding: gatekeeperBinding(slug), service: entry.name })),
   ];
@@ -819,6 +842,11 @@ export function generateConfigs(
       service: config.workers.customGatekeeper!.name,
       entrypoint: "GatekeeperVendor",
     }] : []),
+    ...(notionMcp ? [{
+      binding: gatekeeperBinding(NOTION_MCP_SLUG),
+      service: config.workers.notionMcp!.name,
+      entrypoint: "GatekeeperVendor",
+    }] : []),
     // No props: upstream's deploy service passes none to any Gatekeeper but Context
     // (`propsByPackage` in cloudflare-os/scripts/release/manifest-lib.ts).
     ...optional.map(([slug, entry]) => ({
@@ -883,6 +911,13 @@ export function generateConfigs(
   // a long scan's pages need, and the rule that loads PDFium as compiled WebAssembly carry over.
   if (pdfRenderer) setCommon(pdfRenderer, config, pdfRendererName(config));
 
+  // Its base config's migrations, `.txt`/`.svg` rule and `global_fetch_strictly_public` carry over.
+  // `BASE_URL` is what it builds Notion's OAuth redirect from, as upstream's Gatekeepers do.
+  if (notionMcp) {
+    setCommon(notionMcp, config, config.workers.notionMcp!.name);
+    notionMcp.vars = { ...notionMcp.vars, BASE_URL: `${origin}/gatekeeper/${NOTION_MCP_SLUG}` };
+  }
+
   // Base config as upstream ships it -- migrations, rules, build command -- plus the common block,
   // the operator's vars, and `BASE_URL`, which upstream's optional Gatekeepers build their OAuth
   // redirect and every absolute link from, and throw without. The value is the one the hosted
@@ -912,6 +947,7 @@ export function generateConfigs(
     ...(customGatekeeper && { customGatekeeper }),
     ...(errorReporter && { errorReporter }),
     ...(pdfRenderer && { pdfRenderer }),
+    ...(notionMcp && { notionMcp }),
     gatekeepers,
   };
 }
@@ -969,6 +1005,9 @@ export function buildCommands(config: DeploymentConfig, catalog: GatekeeperCatal
     [{ args: submoduleBuild("@gadgets/gatekeeper-websearch") }],
     ...(customGatekeeperEnabled(config) ? [[{ args: ownBuild("custom-gatekeeper") }]] : []),
     ...(config.errorReporting.enabled ? [[{ args: ownBuild("error-reporter") }]] : []),
+    // Its `build` task runs `build:configurator` (the grant form's codegen) before `tsc`, as
+    // upstream's Gatekeepers' do; wrangler's build command runs capnweb-validate at deploy time.
+    ...(deploysNotionMcp(config) ? [[{ args: ownBuild("gatekeeper-notionmcp") }]] : []),
     // Its `build` task type-checks; wrangler's build command runs capnweb-validate at deploy time.
     ...(deploysPdfRenderer(config, catalog) ? [[{ args: submoduleBuild("@gadgets/pdf-renderer") }]] : []),
     // One step each. Every optional Gatekeeper's `build` task depends on `build:configurator`, the
@@ -999,6 +1038,7 @@ export function deployWaves(config: DeploymentConfig, catalog: GatekeeperCatalog
       ...(config.errorReporting.enabled ? ["errorReporter" as const] : []),
       "context", "scheduler", "websearch",
       ...(customGatekeeperEnabled(config) ? ["customGatekeeper" as const] : []),
+      ...(deploysNotionMcp(config) ? ["notionMcp" as const] : []),
       ...gatekeeperSlugs(config).map(gatekeeperWorkerId),
     ],
     ["workshop"],

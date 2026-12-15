@@ -3,6 +3,8 @@ packages/*/dist/
 packages/*/*.tgz
 packages/*/.wrangler/
 packages/*/wrangler.prod.jsonc
+# Configurator codegen (`build:configurator`).
+packages/*/src/generated/
 deployment.local.jsonc
 .cf-os/
 .amp/portals/*
