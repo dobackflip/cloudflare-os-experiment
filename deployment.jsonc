@@ -50,7 +50,8 @@
   // Reference: docs/customization.md#optional-gatekeepers
   "gatekeepers": {
     "notion": { "name": "cfos-exp-gk-notion" },
-    "mcp": { "name": "cfos-exp-gk-mcp" }
+    "mcp": { "name": "cfos-exp-gk-mcp" },
+    "google": { "name": "cfos-exp-gk-google" }
   },
 
   // This starter deploys Cloudflare Access mode. Cloudflare OS also supports built-in password
