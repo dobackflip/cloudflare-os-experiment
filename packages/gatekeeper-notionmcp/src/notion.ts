@@ -40,6 +40,9 @@ export const NOTION_RESOURCE: SupportedResource = {
   title: "Notion",
   description:
     "Every page you can open in Notion, through Notion's MCP server. Writes need approval.",
+  // Only the connection's owner may observe it, as with upstream's MCP servers, so the Workshop
+  // warns before it locks collaborators out of a workspace or gadget.
+  ownerOnly: true,
 };
 
 /** Notion MCP's read-only tool naming the connection's workspace and user. */
