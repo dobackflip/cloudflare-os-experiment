@@ -21,7 +21,7 @@
       // Production: use a hostname in an active Cloudflare zone. Wrangler creates DNS and TLS.
       // Evaluation: replace this with "route": { "workersDev": true } and set publicBaseUrl above.
       // https://developers.cloudflare.com/workers/configuration/routing/custom-domains/
-      "route": { "customDomain": "cloudflare-os-exp.backflip.com" }
+      "route": { "customDomain": "os.internal.backflip.com" }
     },
 
     // The Workshop backend. No public route: the router reaches it over a service binding.
@@ -70,7 +70,7 @@
   // writes nor checks them, so a recreated application loses them:
   // - "Cloudflare OS cfos-exp": a policy admitting the email domain backflip.com, Google as the
   //   only login method, instant auth, and a 7-day (168h) session.
-  // - "Cloudflare OS cfos-exp static assets": cloudflare-os-exp.backflip.com/assets with a Bypass
+  // - "Cloudflare OS cfos-exp static assets": os.internal.backflip.com/assets with a Bypass
   //   policy for everyone, so a tab whose session expired can still load the frontend's scripts
   //   and styles instead of Safari failing a cross-origin script load. They are the public
   //   frontend build and hold no deployment data. cf-os ignores path-scoped applications.
@@ -103,8 +103,9 @@
 
   "context": {
     // Isolates Context data shared by this Workshop deployment.
-    // null scopes it to the public origin
-    "sharingDomain": null,
+    // null scopes it to the public origin. Pinned to the deployment's original origin, where its
+    // existing Context collections live; changing it hides them.
+    "sharingDomain": "https://cloudflare-os-exp.backflip.com",
 
     // null: Wrangler provisions and remembers a KV namespace on first deploy.
     // string: bind an existing namespace by ID.
