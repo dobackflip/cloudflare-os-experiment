@@ -99,15 +99,12 @@
 
     // null: Wrangler provisions and remembers a KV namespace on first deploy.
     // string: bind an existing namespace by ID.
-    "kvNamespaceId": null
+    "kvNamespaceId": null,
 
-    // Optional Git-compatible storage for Context collections. To enable it, add a comma after
-    // kvNamespaceId and uncomment this object. Requires Artifacts account access.
-    // "artifacts": {
-    //   "enabled": true,
-    //   // Optional override; defaults to "gatekeeper-context-collections".
-    //   "namespace": "custom-context-collections"
-    // }
+    // Git-compatible storage for Context collections, in the account's Artifacts. Repositories
+    // live in the default namespace, "gatekeeper-context-collections": keep it stable, since
+    // existing Git-backed collections refer to repositories in it.
+    "artifacts": { "enabled": true }
   },
 
   // Displayed to agents when the example custom integration is enabled in /admin. false deploys none.
