@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prepares an Amp orb: the pinned cloudflare-os submodule and both pnpm workspaces, as CI does.
-# Idempotent: on a restored snapshot each step only confirms what is already there.
+# Prepares an Amp orb: a pinned Node, the pinned cloudflare-os submodule and both pnpm workspaces,
+# as CI does. Idempotent: on a restored snapshot each step only confirms what is already there.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -12,9 +12,49 @@ step() {
 	echo "<== $name ($((SECONDS - start))s)"
 }
 
-# package.json requires Node >= 24.19.0; the orb image's Node satisfies it.
-node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 24 || (a === 24 && b >= 19) ? 0 : 1)' \
-	|| { echo "Node $(node -v) is older than the required 24.19.0" >&2; exit 1; }
+# The orb image's Node lags upstream security releases, so the orb runs this one instead, from the
+# home directory, leaving the image's /usr/local/bin/node untouched.
+NODE_VERSION=26.15.1
+NODE_DIST="node-v$NODE_VERSION-linux-x64"
+NODE_HOME="$HOME/.local/share/node/v$NODE_VERSION"
+
+install_node() {
+	if [[ -x "$NODE_HOME/bin/node" && "$("$NODE_HOME/bin/node" -v)" == "v$NODE_VERSION" ]]; then
+		echo "Node v$NODE_VERSION already installed"
+		return
+	fi
+	local tmp
+	tmp=$(mktemp -d)
+	curl -fsSL --compressed -o "$tmp/SHASUMS256.txt" "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt"
+	curl -fsSL -o "$tmp/$NODE_DIST.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$NODE_DIST.tar.xz"
+	# Fails unless the tarball's SHA256 is the one nodejs.org publishes for it.
+	(cd "$tmp" && grep -E "  $NODE_DIST\.tar\.xz\$" SHASUMS256.txt | sha256sum -c -)
+	tar -xJf "$tmp/$NODE_DIST.tar.xz" -C "$tmp"
+	rm -rf "$NODE_HOME"
+	mkdir -p "$(dirname "$NODE_HOME")"
+	mv "$tmp/$NODE_DIST" "$NODE_HOME"
+	rm -rf "$tmp"
+}
+
+# Login shells put this Node first, through a `current` link so that a version bump keeps the same
+# PATH entry. Amp records PATH entries setup adds and puts them ahead of /usr/local/bin for agent
+# shells and services too.
+NODE_CURRENT="$HOME/.local/share/node/current"
+persist_node_path() {
+	ln -sfn "v$NODE_VERSION" "$NODE_CURRENT"
+	local marker="# cloudflare-os-experiment: pinned Node"
+	local line="export PATH=\"$NODE_CURRENT/bin:\$PATH\""
+	for f in "$HOME/.bash_profile" "$HOME/.profile" "$HOME/.bashrc"; do
+		if ! grep -Fqx "$marker" "$f" 2>/dev/null; then
+			printf '\n%s\n%s\n' "$marker" "$line" >> "$f"
+		fi
+	done
+}
+
+step "node v$NODE_VERSION" install_node
+step "node PATH" persist_node_path
+export PATH="$NODE_CURRENT/bin:$PATH"
+[[ "$(node -v)" == "v$NODE_VERSION" ]] || { echo "node on PATH is $(node -v), not v$NODE_VERSION" >&2; exit 1; }
 
 # The build, tests and cf-os all read the submodule at the commit the gitlink pins.
 step "submodule" git submodule update --init --recursive
