@@ -65,6 +65,15 @@
   // fills in issuer and audience.
   // "admins" gates /admin in every sign-in method.
   // Reference: docs/customization.md#sign-in-methods
+  //
+  // Set by hand in the Zero Trust dashboard (Access > Applications), not by cf-os, which neither
+  // writes nor checks them, so a recreated application loses them:
+  // - "Cloudflare OS cfos-exp": a policy admitting the email domain backflip.com, Google as the
+  //   only login method, instant auth, and a 7-day (168h) session.
+  // - "Cloudflare OS cfos-exp static assets": cloudflare-os-exp.backflip.com/assets with a Bypass
+  //   policy for everyone, so a tab whose session expired can still load the frontend's scripts
+  //   and styles instead of Safari failing a cross-origin script load. They are the public
+  //   frontend build and hold no deployment data. cf-os ignores path-scoped applications.
   "access": {
     "issuer": "https://dobackflip.cloudflareaccess.com",
     "audience": "237f3c62fe5c672bc45c71c5a48b799f2325a93ab1ba7ee13f4d853f3e0581fd",
